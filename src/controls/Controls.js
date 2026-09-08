@@ -2,7 +2,7 @@ export class Controls {
   constructor(container, video, icons, config = {}) {
     this.container = container;
     this.video = video;
-    this.icons = icons;
+    this.icons = icons || {};
     this.isPlaying = false;
     this.onQualityChange = null;
     this.element = this.createControls(config);
@@ -30,20 +30,24 @@ export class Controls {
       }
     };
 
-    return { ...defaults, ...config };
+    // Ensure config is always an object
+    const safeConfig = typeof config === 'object' && config !== null ? config : {};
+    
+    return { ...defaults, ...safeConfig };
   }
 
   createControls(config = {}) {
     const controls = document.createElement("div");
     controls.className = "video-controls";
     
-    // Apply custom classes if provided
-    Object.entries(config.customClasses).forEach(([className, value]) => {
+    // Apply custom classes if provided (safe check)
+    const customClasses = config.customClasses || {};
+    Object.entries(customClasses).forEach(([className, value]) => {
       controls.classList.add(className);
     });
 
     // Progress bar (optional)
-    if (config.showProgress !== false) {
+    if ((config.showProgress !== false)) {
       const progressBar = document.createElement("div");
       progressBar.className = "progress-bar";
 
@@ -57,6 +61,9 @@ export class Controls {
       progressBar.appendChild(progress);
 
       controls.appendChild(progressBar);
+    } else {
+      // Hide the container if showProgress is false (for layout consistency)
+      controls.style.display = 'none';
     }
 
     // Controls row
@@ -68,7 +75,7 @@ export class Controls {
     leftControls.className = "left-controls";
 
     // Play/Pause button
-    if (config.showPlay !== false) {
+    if ((config.showPlay !== false)) {
       const playButton = this.createControlButton(
         'play-pause', 
         config.showPlay, 
@@ -79,7 +86,7 @@ export class Controls {
     }
 
     // Volume container (optional)
-    if (config.showVolume !== false) {
+    if ((config.showVolume !== false)) {
       const volumeContainer = document.createElement("div");
       volumeContainer.className = "volume-container";
 
@@ -103,7 +110,7 @@ export class Controls {
     }
 
     // Time display (optional)
-    if (config.showTime !== false) {
+    if ((config.showTime !== false)) {
       const timeDisplay = document.createElement("div");
       timeDisplay.className = "time-display";
       timeDisplay.textContent = "0:00 / 0:00";
@@ -115,13 +122,13 @@ export class Controls {
     rightControls.className = "right-controls";
 
     // Quality selector (optional)
-    if (config.showQuality !== false) {
+    if ((config.showQuality !== false)) {
       const qualityContainer = this.createQualitySelector(config);
       rightControls.appendChild(qualityContainer);
     }
 
     // Fullscreen button (optional)
-    if (config.showFullscreen !== false) {
+    if ((config.showFullscreen !== false)) {
       const fullscreenButton = this.createControlButton(
         'fullscreen', 
         config.showFullscreen, 
@@ -215,7 +222,7 @@ export class Controls {
     
     // Find play button - handle both old and new structure
     const playButton = this.element.querySelector(".play-pause");
-    if (playButton && !this.config.showPlay === false) {
+    if (playButton && this.config.showPlay !== false) {
       playButton.innerHTML = isPlaying ? this.icons.pause : this.icons.play;
     }
 
