@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>xstream-player: plain HTML</title>
+  <style>
+    body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; background: #111; color: #eee; }
+    main { max-width: 860px; margin: 0 auto; display: grid; gap: 16px; }
+    /* Level 1 customisation: tokens. */
+    xstream-player { --xs-accent: #4ade80; border-radius: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    output { font-family: ui-monospace, monospace; }
+  </style>
+  <!-- The standalone build needs no bundler. It loads hls.js (and its worker) from the same
+       folder only when a source is HLS. From a CDN, use the same path under the package. -->
+  <script type="module" src="./node_modules/xstream-player/dist/standalone/xstream-player.js"></script>
+  <script type="module" src="./node_modules/xstream-player/dist/standalone/skins/theater.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Plain HTML</h1>
+    <xstream-player id="player" muted autoplay label="Example video">
+      <track kind="subtitles" srclang="en" label="English" src="./captions-en.vtt">
+    </xstream-player>
+    <div class="row">
+      <label>Skin
+        <select id="skin">
+          <option value="default">default</option>
+          <option value="theater">theater</option>
+        </select>
+      </label>
+      <button id="toggle" type="button">Play / pause</button>
+      <output id="status">loading</output>
+    </div>
+  </main>
+  <script type="module">
+    const player = document.querySelector('#player');
+    // ?src= overrides the source; the default is a public test stream.
+    const src = new URLSearchParams(location.search).get('src')
+      ?? 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+
+    // Rich options are a property, set before the source.
+    player.config = { labels: { play: 'Start' }, idleDelayMs: 3000 };
+    player.src = src;
+
+    const status = document.querySelector('#status');
+    player.addEventListener('xs-statechange', (event) => {
+      const { lifecycle, paused, currentTime, engine } = event.detail.state;
+      status.value = `${lifecycle}, ${engine ?? '-'}, ${paused ? 'paused' : 'playing'}, ${currentTime.toFixed(1)} s`;
+    });
+    player.addEventListener('xs-error', (event) => console.warn('player error', event.detail));
+
+    document.querySelector('#toggle').addEventListener('click', () => player.togglePlay());
+    document.querySelector('#skin').addEventListener('change', (event) => { player.skin = event.target.value; });
+  </script>
+</body>
+</html>

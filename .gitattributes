@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# MPEG-TS segments share the .ts extension with TypeScript
+test/fixtures/** binary
+test/fixtures/**/*.m3u8 text eol=lf
+test/fixtures/**/*.vtt text eol=lf

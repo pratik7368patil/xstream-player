@@ -1,1 +1,10 @@
 node_modules
+dist
+test-results
+playwright-report
+test/consumer/dist
+*.tgz
+examples/.pack
+examples/*/node_modules
+examples/*/dist
+examples/*/package-lock.json
