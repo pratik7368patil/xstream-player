@@ -12,6 +12,8 @@ export interface Labels {
   remaining: string;
   live: string;
   goLive: string;
+  /** "{time} behind live" */
+  behindLive: string;
   captions: string;
   captionsOff: string;
   settings: string;
@@ -56,6 +58,7 @@ export const defaultLabels: Labels = {
   remaining: 'Remaining time',
   live: 'Live',
   goLive: 'Go to live',
+  behindLive: '{time} behind live',
   captions: 'Captions',
   captionsOff: 'Off',
   settings: 'Settings',

@@ -109,6 +109,7 @@ Captions can be supplied as child tracks, which the player mirrors onto its inte
 | `subscribe(listener, signal?)` | Calls `listener(state, changed)` on every change; returns an unsubscribe function. |
 | `config` | Rich options: `{ labels, hls, idleDelayMs, recovery }`. `hls` is passed to hls.js; `recovery` overrides the limits in 5.1. |
 | `labels`, `icon(name)` | Current text table and skin icon, for controls. |
+| `holdControls(on)` | Keeps the controls visible while held, for custom controls with their own popups. Calls must be balanced. |
 | `media` | The internal `<video>`, for reading only. |
 
 Global setup, only needed to change defaults:
@@ -275,17 +276,17 @@ The base class finds the owning player, whether the control sits in the skin lay
 
 ### 6.1 Interaction
 
-- **Auto-hide:** after 2.5 s without input while playing, even with the pointer over the video. Stay visible while paused, while a menu is open, while the pointer is on the controls, or while keyboard focus is inside them.
+- **Auto-hide:** after 2.5 s (`config.idleDelayMs`) without input while playing, even with the pointer over the video. Stay visible while paused, while a menu is open, while the pointer is on the controls, while keyboard focus with a visible focus ring is inside them, or while a control calls `holdControls(true)`. Any key press inside the player shows them before focus moves, so Tab always lands on a visible control. Showing is instant; hiding fades. Hidden controls ignore the pointer.
 - **Mouse:** click video toggles play; double-click toggles fullscreen.
 - **Touch:** tap shows or hides controls and does not pause. No function depends on hover.
-- **Keyboard,** only when focus is inside the player: Space/K play, ←/→ 5 s, J/L 10 s, ↑/↓ volume (also unmutes), M mute, F fullscreen, C captions. Ignore events with Ctrl, Meta or Alt. Do not override Space on a focused button or arrows on a focused slider or menu.
+- **Keyboard,** only when focus is inside the player (the player's container takes focus; the `<video>` is not a separate tab stop): Space/K play, ←/→ 5 s, J/L 10 s, ↑/↓ volume (also unmutes), M mute, F fullscreen, C captions. Ignore events with Ctrl, Meta or Alt. Do not override Space on a focused button or arrows on a focused slider or menu.
 - **Fullscreen:** the player element goes fullscreen and drops its aspect ratio. On iPhone, fall back to `video.webkitEnterFullscreen()`; the system controls replace the skin there.
 
 ### 6.2 Accessibility (WCAG 2.2 AA)
 
 - Real `<button type="button">` elements with labels that follow state.
 - Sliders are native `<input type="range">` with `aria-valuetext` such as "2 minutes 5 seconds of 10 minutes"; buffered ranges are drawn behind.
-- Menus support arrows, Escape and focus return.
+- Menus support arrows, Home/End, Escape (back one page, then close) and focus return. Opened by keyboard, focus goes to the first item; opened by mouse, focus goes to the menu itself, so Escape and arrows work in browsers that don't focus clicked buttons. A press outside closes the menu.
 - Visible focus, 3:1 control contrast, targets at least 24 px.
 - Honour `prefers-reduced-motion`.
 - All text comes from an overridable `labels` table.
@@ -336,8 +337,8 @@ Skins read tokens with a fallback, `var(--xs-accent, #f00)`, and never declare p
 
 Control element names, part names, tokens, icon names, host data attributes and the public API follow semantic versioning. Renaming any of them is a breaking change. Internal class names are not part of the contract.
 
-- **Parts:** `video`, `bar`, `play-button`, `big-play-button`, `mute-button`, `volume-slider`, `timeline`, `time`, `live-button`, `captions-button`, `settings-button`, `menu`, `menu-item`, `pip-button`, `fullscreen-button`, `spinner`, `error`, `retry-button`.
-- **Icons:** `play`, `pause`, `volume`, `mute`, `captions`, `settings`, `check`, `pip`, `fullscreen`, `fullscreen-exit`, `spinner`.
+- **Parts:** `video`, `container`, `controls` (the panel that auto-hides), `bar`, `play-button`, `big-play-button`, `mute-button`, `volume-slider`, `timeline`, `time`, `live-button`, `captions-button`, `settings-button`, `menu`, `menu-item`, `pip-button`, `fullscreen-button`, `spinner`, `error`, `retry-button`.
+- **Icons:** `play`, `pause`, `replay`, `volume`, `volume-low`, `mute`, `captions`, `captions-off`, `settings`, `check`, `chevron`, `back`, `pip`, `fullscreen`, `fullscreen-exit`, `spinner`.
 
 ### 7.4 Rendering
 
@@ -350,7 +351,7 @@ Control element names, part names, tokens, icon names, host data attributes and 
 | Skin | Character | What it proves |
 |---|---|---|
 | `default` | Full bottom bar | Every control works |
-| `minimal` | Center play, thin timeline | Controls can be removed |
+| `minimal` | Center play, thin always-visible timeline; the big button shows whenever paused, since there is no bar | Controls can be removed |
 | `theater` | Floating panel, large controls | Layout can be rearranged |
 
 `default` is included in the main entry. The others are separate imports, so apps pay only for what they use: `import 'xstream-player/skins/minimal'`.
@@ -418,7 +419,7 @@ Pass objects such as `config` as properties (`.config.prop` in Vue). The Vue exa
 ## 9. Testing
 
 - **Unit (Vitest):** state transitions, engine selection, recovery timing, time formatting.
-- **Browser (Playwright):** installed Chrome (the bundled Chromium may lack H.264 and AAC), Firefox and WebKit. WebKit on Windows is not a substitute for real Safari, and its test build may not play every format.
+- **Browser (Playwright):** installed Chrome (the bundled Chromium may lack H.264 and AAC), Firefox and WebKit. WebKit on Windows is not a substitute for real Safari, and its test build may not play every format. Known quirks of that build, reproduced with a plain `<video>`: no MediaSource (HLS tests skip there), `loop` stops at the loop point, and seeks made right after playback starts can be dropped. Tests work around these instead of treating them as player bugs.
 - **Fixtures:** small committed samples, generated with ffmpeg by a script. Tests do not rely on public streams.
 - **Failure injection:** intercept requests to return 404s and 500s, delay segments, drop the connection, and serve corrupt data.
 - **Live:** a small local server that serves a sliding playlist.

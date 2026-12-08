@@ -12,6 +12,8 @@
     const params = new URLSearchParams(location.search);
     const base = params.get('base') ?? '/dist/standalone/';
     const mod = await import(base + 'xstream-player.js');
+    await import(base + 'skins/minimal.js');
+    await import(base + 'skins/theater.js');
     window.XS = mod;
     window.__xsReady = true;
     document.dispatchEvent(new Event('xs-test-ready'));

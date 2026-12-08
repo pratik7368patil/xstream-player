@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>xstream-player demo</title>
+  <link rel="stylesheet" href="./demo.css">
+  <script type="module" src="./main.ts"></script>
+</head>
+<body>
+  <header>
+    <h1>xstream-player</h1>
+    <p>A skinnable video player web component on hls.js. Every player below is the same element.</p>
+    <nav>
+      <a href="#skins">Skins</a>
+      <a href="#levels">Customisation levels</a>
+      <a href="#playground">Failure playground</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="skins">
+      <h2>Skins</h2>
+      <label class="source">Source
+        <select id="source">
+          <option value="/test/fixtures/hls-fmp4/master.m3u8">HLS, fMP4 (3 qualities)</option>
+          <option value="/test/fixtures/hls-ts/master.m3u8">HLS, MPEG-TS (3 qualities)</option>
+          <option value="/test/fixtures/mp4/video.mp4">MP4</option>
+        </select>
+      </label>
+      <div class="grid">
+        <figure>
+          <xstream-player class="skin-demo" skin="default" muted label="Default skin"></xstream-player>
+          <figcaption><code>skin="default"</code> — full control bar</figcaption>
+        </figure>
+        <figure>
+          <xstream-player class="skin-demo" skin="minimal" muted label="Minimal skin"></xstream-player>
+          <figcaption><code>skin="minimal"</code> — controls removed</figcaption>
+        </figure>
+        <figure>
+          <xstream-player class="skin-demo" skin="theater" muted label="Theater skin"></xstream-player>
+          <figcaption><code>skin="theater"</code> — controls rearranged</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="levels">
+      <h2>Five levels of customisation</h2>
+      <div class="grid">
+        <figure>
+          <xstream-player id="level1" muted src="/test/fixtures/hls-fmp4/master.m3u8" label="Level 1 example"></xstream-player>
+          <figcaption>
+            <strong>1. Colors and sizes</strong>
+            <pre><code>xstream-player {
+  --xs-accent: #22c55e;
+  --xs-radius: 0;
+  --xs-button-size: 44px;
+}</code></pre>
+          </figcaption>
+        </figure>
+        <figure>
+          <xstream-player id="level2" muted src="/test/fixtures/hls-fmp4/master.m3u8" label="Level 2 example"></xstream-player>
+          <figcaption>
+            <strong>2. One piece, with <code>::part()</code></strong>
+            <pre><code>#level2::part(big-play-button) {
+  border-radius: 12px;
+  background: #f59e0b;
+}</code></pre>
+          </figcaption>
+        </figure>
+        <figure>
+          <xstream-player id="level3" muted src="/test/fixtures/hls-fmp4/master.m3u8" label="Level 3 example">
+            <template data-layout>
+              <xs-spinner></xs-spinner>
+              <xs-big-play></xs-big-play>
+              <div part="controls">
+                <div part="bar">
+                  <xs-play></xs-play>
+                  <xs-timeline style="flex: 1"></xs-timeline>
+                  <xs-time type="remaining"></xs-time>
+                </div>
+              </div>
+              <xs-error></xs-error>
+            </template>
+          </xstream-player>
+          <figcaption>
+            <strong>3. Layout for one player</strong>
+            <pre><code>&lt;xstream-player&gt;
+  &lt;template data-layout&gt;…&lt;/template&gt;
+&lt;/xstream-player&gt;</code></pre>
+          </figcaption>
+        </figure>
+        <figure>
+          <xstream-player id="level4" skin="brand" muted src="/test/fixtures/hls-fmp4/master.m3u8" label="Level 4 example"></xstream-player>
+          <figcaption>
+            <strong>4. Reusable skin</strong>
+            <pre><code>defineSkin('brand', {
+  extends: 'default',
+  styles: '…',
+  icons: { play: '…' },
+});</code></pre>
+          </figcaption>
+        </figure>
+        <figure>
+          <xstream-player id="level5" muted src="/test/fixtures/hls-fmp4/master.m3u8" label="Level 5 example">
+            <template data-layout>
+              <xs-spinner></xs-spinner>
+              <xs-big-play></xs-big-play>
+              <demo-skip-intro></demo-skip-intro>
+              <div part="controls">
+                <xs-timeline></xs-timeline>
+                <div part="bar"><xs-play></xs-play><xs-spacer></xs-spacer><xs-fullscreen></xs-fullscreen></div>
+              </div>
+              <xs-error></xs-error>
+            </template>
+          </xstream-player>
+          <figcaption>
+            <strong>5. New behaviour</strong>
+            <pre><code>class SkipIntro extends XSControl { … }
+defineControl('demo-skip-intro', SkipIntro);</code></pre>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="playground">
+      <h2>Failure playground</h2>
+      <p>The dev server breaks requests on purpose. Watch the player recover, or show the error panel with Retry.</p>
+      <div class="playground">
+        <xstream-player id="playground-player" muted label="Failure playground player"></xstream-player>
+        <div>
+          <fieldset>
+            <legend>Failure</legend>
+            <label><input type="radio" name="mode" value="none" checked> None</label>
+            <label><input type="radio" name="mode" value="manifest-404"> Manifest missing (404)</label>
+            <label><input type="radio" name="mode" value="manifest-flaky"> Manifest fails twice (503)</label>
+            <label><input type="radio" name="mode" value="segment-500"> Segment fails twice (500)</label>
+            <label><input type="radio" name="mode" value="slow"> Slow segments (3 s)</label>
+            <label><input type="radio" name="mode" value="corrupt"> Corrupt segment</label>
+          </fieldset>
+          <button type="button" id="load">Load</button>
+          <ol id="log" aria-live="polite"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

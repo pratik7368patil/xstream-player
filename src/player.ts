@@ -1,5 +1,7 @@
 import { baseStyles } from './core/base-styles';
 import { HTMLElementBase, isBrowser, setAttr, sheet } from './core/dom';
+import { IdleTimer } from './core/idle';
+import { handleKey, type KeyboardTarget } from './core/keyboard';
 import { configure, globalOptions } from './core/global';
 import { defaultLabels, errorMessage, type Labels } from './core/labels';
 import { bindMediaEvents, mediaSnapshot } from './core/media-events';
@@ -16,6 +18,7 @@ import type {
 } from './types';
 
 const LIVE_EDGE_TOLERANCE_S = 10;
+const IDLE_DELAY_MS = 2500;
 
 const OBSERVED = [
   'src', 'type', 'poster', 'loop', 'muted', 'preload', 'crossorigin',
@@ -109,6 +112,7 @@ export class XStreamPlayer extends HTMLElementBase {
   #lastPosition = 0;
   #wasPlaying = false;
   #destroyed = false;
+  #idle: IdleTimer | null = null;
 
   constructor() {
     super();
@@ -117,11 +121,14 @@ export class XStreamPlayer extends HTMLElementBase {
     this.#container.className = 'xs-container';
     this.#container.setAttribute('part', 'container');
     this.#container.setAttribute('role', 'region');
+    this.#container.tabIndex = 0;
     this.#video = document.createElement('video');
     this.#video.setAttribute('part', 'video');
     this.#video.playsInline = true;
     this.#video.setAttribute('playsinline', '');
     this.#video.setAttribute('webkit-playsinline', '');
+    // Firefox makes <video> a tab stop; the container already takes keyboard focus.
+    this.#video.tabIndex = -1;
     this.#video.controls = false;
     const overlay = document.createElement('div');
     overlay.className = 'xs-overlay';
@@ -217,7 +224,7 @@ export class XStreamPlayer extends HTMLElementBase {
     video.addEventListener('webkitendfullscreen', () => this.#store.set({ fullscreen: false }), { signal });
     video.addEventListener('enterpictureinpicture', () => this.#store.set({ pip: true }), { signal });
     video.addEventListener('leavepictureinpicture', () => this.#store.set({ pip: false }), { signal });
-    video.addEventListener('click', () => this.togglePlay(), { signal });
+    this.#bindInteraction(signal);
 
     document.addEventListener(SKIN_DEFINED_EVENT, (event) => {
       const name = (event as CustomEvent<{ name: string }>).detail.name;
@@ -237,6 +244,103 @@ export class XStreamPlayer extends HTMLElementBase {
     this.#onStateChange(this.#store.state, Object.keys(REFLECTED) as Array<keyof PlayerState>);
     this.#renderSkin();
     if (this.getAttribute('src')) this.#scheduleLoad();
+  }
+
+  #bindInteraction(signal: AbortSignal): void {
+    const video = this.#video;
+    const idle = new IdleTimer(
+      () => this.#config.idleDelayMs ?? IDLE_DELAY_MS,
+      () => {
+        const s = this.#store.state;
+        return !s.paused && !s.ended && s.lifecycle === 'ready' && !this.#focusInControls();
+      },
+      (value) => this.#store.set({ idle: value }),
+    );
+    this.#idle = idle;
+    signal.addEventListener('abort', () => { idle.dispose(); this.#idle = null; }, { once: true });
+
+    let lastPointer = 'mouse';
+    this.addEventListener('pointerdown', (event) => { lastPointer = event.pointerType; }, { signal });
+    this.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      // Hovering a control keeps the controls up; hovering the picture starts the countdown.
+      this.#holdHover(event.composedPath()[0] !== video);
+      idle.wake();
+    }, { signal });
+    this.addEventListener('pointerleave', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      this.#holdHover(false);
+      idle.sleep();
+    }, { signal });
+    this.addEventListener('focusin', () => idle.wake(), { signal });
+
+    video.addEventListener('click', () => {
+      if (lastPointer === 'touch' || lastPointer === 'pen') {
+        // A tap shows or hides the controls; it never pauses (SPEC §6.1).
+        if (this.#store.state.idle) idle.wake();
+        else idle.sleep();
+        return;
+      }
+      this.togglePlay();
+      idle.wake();
+    }, { signal });
+    video.addEventListener('dblclick', () => {
+      if (lastPointer === 'mouse') this.toggleFullscreen().catch(() => undefined);
+    }, { signal });
+
+    this.addEventListener('keydown', (event) => {
+      // Any key shows the controls first, so a Tab from the hidden-controls state lands on them.
+      idle.wake();
+      if (this.getAttribute('keyboard') === 'off') return;
+      if (handleKey(event, this.#keyboardTarget)) event.preventDefault();
+    }, { signal });
+  }
+
+  #hoverHeld = false;
+  #holdHover(on: boolean): void {
+    if (on === this.#hoverHeld) return;
+    this.#hoverHeld = on;
+    this.#idle?.hold(on);
+  }
+
+  #focusInControls(): boolean {
+    const active = this.#shadow.activeElement;
+    return Boolean(active && this.#ui.contains(active) && active.matches(':focus-visible'));
+  }
+
+  readonly #keyboardTarget: KeyboardTarget = {
+    togglePlay: () => this.togglePlay(),
+    seekBy: (seconds) => {
+      const { seekable } = this.#store.state;
+      const end = seekable ? seekable[1] : this.#video.duration;
+      const start = seekable ? seekable[0] : 0;
+      this.currentTime = Math.min(end, Math.max(start, this.#video.currentTime + seconds));
+    },
+    seekToFraction: (fraction) => {
+      const { seekable, live } = this.#store.state;
+      if (live && seekable) this.currentTime = seekable[0] + (seekable[1] - seekable[0]) * fraction;
+      else if (Number.isFinite(this.#video.duration)) this.currentTime = this.#video.duration * fraction;
+    },
+    changeVolume: (delta) => {
+      this.muted = false;
+      this.volume = Math.round((this.#video.volume + delta) * 100) / 100;
+    },
+    toggleMute: () => { this.muted = !this.muted; },
+    toggleFullscreen: () => { this.toggleFullscreen().catch(() => undefined); },
+    toggleCaptions: () => {
+      const { textTracks, textTrack } = this.#store.state;
+      if (textTracks.length === 0) return;
+      this.textTrack = textTrack === null ? (textTracks[0]?.id ?? null) : null;
+    },
+    wake: () => this.#idle?.wake(),
+  };
+
+  /**
+   * Keeps the controls visible while `on` (for example while a menu is open). Calls must be
+   * balanced: every `holdControls(true)` needs a matching `holdControls(false)`.
+   */
+  holdControls(on: boolean): void {
+    this.#idle?.hold(on);
   }
 
   #teardown(): void {
@@ -652,6 +756,7 @@ export class XStreamPlayer extends HTMLElementBase {
       const value = state[key];
       setAttr(this, attribute, typeof value === 'string' ? value : value ? '' : null);
     }
+    if (changed.includes('paused') || changed.includes('ended') || changed.includes('lifecycle')) this.#idle?.refresh();
     this.#dispatch('xs-statechange', { state, changed: [...changed] });
     if (changed.includes('qualities') || changed.includes('audioTracks') || changed.includes('textTracks')) {
       this.#store.set({ can: this.#capabilities(state) });
