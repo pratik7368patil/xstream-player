@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>standalone test page</title>
+  <style>body { margin: 0; background: #222; } xstream-player { width: 640px; }</style>
+  <script>
+    // Record every request URL the page makes, for "never loads hls.js" checks.
+    window.__requests = [];
+  </script>
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const base = params.get('base') ?? '/dist/standalone/';
+    const mod = await import(base + 'xstream-player.js');
+    window.XS = mod;
+    window.__xsReady = true;
+    document.dispatchEvent(new Event('xs-test-ready'));
+  </script>
+</head>
+<body></body>
+</html>

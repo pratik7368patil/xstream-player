@@ -1,0 +1,70 @@
+{
+  "name": "xstream-player",
+  "version": "0.1.0",
+  "description": "A reliable, skinnable video player web component built on hls.js",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pratik7368patil/xstream-player.git"
+  },
+  "keywords": ["video", "player", "hls", "web-component", "custom-element", "streaming"],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/package/index.js",
+  "module": "./dist/package/index.js",
+  "types": "./dist/package/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/package/types/index.d.ts",
+      "import": "./dist/package/index.js"
+    },
+    "./skins/minimal": {
+      "types": "./dist/package/types/skins/minimal.d.ts",
+      "import": "./dist/package/skins/minimal.js"
+    },
+    "./skins/theater": {
+      "types": "./dist/package/types/skins/theater.d.ts",
+      "import": "./dist/package/skins/theater.js"
+    },
+    "./standalone/*": "./dist/standalone/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "./src/index.ts",
+    "./src/standalone.ts",
+    "./src/skins/*.ts",
+    "./dist/package/index.js",
+    "./dist/package/skins/*.js",
+    "./dist/standalone/*.js"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "dev": "vite --config vite.demo.config.ts",
+    "build": "npm run build:package && npm run build:standalone && npm run build:types",
+    "build:package": "vite build --config vite.config.ts",
+    "build:standalone": "vite build --config vite.standalone.config.ts",
+    "build:types": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:consumer": "vite build --config test/consumer/vite.config.ts",
+    "test:browser": "npm run build && npm run build:consumer && playwright test",
+    "fixtures": "node scripts/make-fixtures.mjs"
+  },
+  "dependencies": {
+    "hls.js": "1.7.4"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

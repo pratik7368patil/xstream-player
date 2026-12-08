@@ -95,7 +95,7 @@ Captions can be supplied as child tracks, which the player mirrors onto its inte
 
 | Member | Notes |
 |---|---|
-| `play()`, `pause()` | `play()` returns the native promise. |
+| `play()`, `pause()`, `togglePlay()` | `play()` returns the native promise. Called while loading, it plays once ready. |
 | `load(src)` | Resolves when ready. Rejects on fatal error, or with `AbortError` if replaced. |
 | `retry()` | Rebuilds the engine after an error. |
 | `destroy()` | Releases everything. Safe to call twice, or during loading. |
@@ -104,9 +104,12 @@ Captions can be supplied as child tracks, which the player mirrors onto its inte
 | `seekToLive()` | Live streams only. |
 | `qualities`, `quality` | `quality` is `'auto'` or an id from `qualities`. |
 | `audioTracks`, `audioTrack`, `textTracks`, `textTrack` | `textTrack = null` turns captions off. |
-| `enterFullscreen()`, `exitFullscreen()`, `togglePictureInPicture()` | |
+| `enterFullscreen()`, `exitFullscreen()`, `toggleFullscreen()`, `togglePictureInPicture()` | |
 | `state` | Read-only snapshot (3.4). |
-| `config` | Rich options: `{ labels, hls, idleDelayMs }`. `hls` is passed to hls.js. |
+| `subscribe(listener, signal?)` | Calls `listener(state, changed)` on every change; returns an unsubscribe function. |
+| `config` | Rich options: `{ labels, hls, idleDelayMs, recovery }`. `hls` is passed to hls.js; `recovery` overrides the limits in 5.1. |
+| `labels`, `icon(name)` | Current text table and skin icon, for controls. |
+| `media` | The internal `<video>`, for reading only. |
 
 Global setup, only needed to change defaults:
 
@@ -119,6 +122,8 @@ XStreamPlayer.configure({
 });
 ```
 
+In a Vite app, serve the worker with `import hlsWorkerUrl from 'hls.js/dist/hls.worker.js?url'` and pass `hlsWorkerPath: hlsWorkerUrl`. Other bundlers have an equivalent asset import. Without it, hls.js works on the main thread. The standalone build needs no setup.
+
 The package ships types for the element, its events and state, and adds `xstream-player` to `HTMLElementTagNameMap`, so `document.querySelector('xstream-player')` is typed.
 
 ### 3.3 Events
@@ -130,7 +135,7 @@ Standard media events are re-dispatched from the element under their usual names
 | `xs-statechange` | `{ state, changed }` |
 | `xs-ready` | `{ engine }` |
 | `xs-recovering` | `{ kind, attempt, delayMs }` |
-| `xs-error` | `{ code, message, retryable }` |
+| `xs-error` | `{ code, message, retryable, detail }` |
 | `xs-autoplayblocked` | none |
 | `xs-qualitychange` | `{ selected, active }` |
 
@@ -146,14 +151,17 @@ Standard media events are re-dispatched from the element under their usual names
   qualities: [{ id, label, height, bitrate }], quality, activeQuality,
   audioTracks, audioTrack, textTracks, textTrack,
   fullscreen, pip, idle,
-  error: null | { code, message, retryable },
+  recovering: null | 'network' | 'media' | 'offline',
+  error: null | { code, message, retryable, detail },
   can: { quality, audioTracks, captions, volume, fullscreen, pip },
 }
 ```
 
 These are independent flags, not one status value, because combinations such as "paused and buffering" are real. A control whose `can` flag is false hides itself. For example, iPhone does not let pages set volume, so the volume slider is hidden there.
 
-The host reflects state for styling: `data-lifecycle`, `data-started`, `data-paused`, `data-buffering`, `data-ended`, `data-live`, `data-fullscreen`, `data-idle`.
+The host reflects state for styling: `data-lifecycle`, `data-started`, `data-paused`, `data-buffering`, `data-ended`, `data-seeking`, `data-live`, `data-fullscreen`, `data-idle`, `data-recovering`, and `data-wants-play` (play was requested but has not started).
+
+`error.message` is user-facing text from the labels table; `error.detail` is technical, for logs.
 
 ## 4. Engines
 
@@ -181,7 +189,7 @@ type EngineFactory = (
 
 1. Not HLS (no `.m3u8` path or HLS MIME type): **native**.
 2. HLS: dynamically import hls.js. If `Hls.isSupported()`: **hls**.
-3. Otherwise, or if the import fails, and the video can play HLS: **native**.
+3. Otherwise, or if the import fails, and the video can play HLS: **native**. Exception: if the import fails while the browser is offline, wait for the `online` event and select again, rather than falling back.
 4. Otherwise: fatal `unsupported` error.
 
 hls.js is checked before native support because `canPlayType` alone is not a good guide: desktop Chrome claims native HLS but offers no quality control. MP4 pages never download hls.js.
@@ -193,7 +201,7 @@ Each load gets a generation number. Results from an older generation are ignored
 - An npm dependency pinned to exactly **1.7.4** (no `^`), with the lockfile committed. Upgrades are deliberate and run the full test suite.
 - Use the **full** build. The light build drops subtitles and alternate audio, which milestone 3 needs.
 - Loaded with a dynamic `import()` in both outputs (8.2), so it is a separate download.
-- The ESM build does not include the web worker. The standalone build copies `hls.worker.js` next to its files and sets `workerPath` itself. For bundled apps, see section 11. Without a worker, hls.js still plays but does more work on the main thread.
+- The ESM build does not include the web worker. The standalone build copies `hls.worker.js` next to its files and sets `workerPath` itself; when its files come from another origin, it fetches the worker and starts it from a blob URL, because browsers refuse cross-origin worker URLs. Bundled apps set `hlsWorkerPath` (3.2). Without a worker, hls.js still plays but does more work on the main thread.
 - Start from hls.js default settings. Change a value only with a test or measurement that justifies it. Do not carry over the current tuning (it uses deprecated retry options and forces the lowest starting quality).
 - Manual quality selection uses `hls.nextLevel` to avoid flushing the buffer. "Auto" is `-1`, and the auto flag is read from `hls.autoLevelEnabled`.
 
@@ -449,16 +457,14 @@ Done when: each example works from the packed package by following the README al
 
 ## 11. To verify during the build
 
-These are not yet confirmed. Each needs a test before we rely on it.
-
-| Question | Milestone |
-|---|---|
-| In bundled apps, how should the hls.js worker URL be resolved? Can the package do it for common bundlers, or must the app set `hlsWorkerPath`? | 1 |
-| Does the standalone worker load when its files come from another origin? | 1 |
-| Does loading the source again recover a failed manifest cleanly, or must the instance be recreated? | 1 |
-| What is the effective default of `preferManagedMediaSource`? | 1 |
-| Does changing a native text track's mode switch the hls.js subtitle track? | 3 |
-| Does AirPlay work with ManagedMediaSource, or does it need `engine="native"` or an extra `<source>`? | 4 |
+| Question | Milestone | Answer |
+|---|---|---|
+| How do bundled apps get the hls.js worker? | 1 | The app sets `hlsWorkerPath`, for example from a Vite `?url` import (3.2). A package cannot resolve another package's file URL portably. Tested in `test/consumer`. |
+| Does the standalone worker load from another origin? | 1 | Not directly: Chrome refuses it and hls.js silently uses the main thread. Fixed with the blob-URL fallback (4.3). Tested. |
+| Does loading the source again recover a failed manifest, or must the instance be recreated? | 1 | The engine recreates the hls.js instance when the manifest never loaded, and calls `startLoad()` after that. Both paths tested. |
+| What is the effective default of `preferManagedMediaSource`? | 1 → 4 | Needs an iPhone; moved to the device pass. |
+| Does changing a native text track's mode switch the hls.js subtitle track? | 3 | |
+| Does AirPlay work with ManagedMediaSource, or does it need `engine="native"` or an extra `<source>`? | 4 | |
 
 ## 12. Open decisions
 
