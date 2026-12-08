@@ -80,7 +80,16 @@ test.describe('regressions from the old player (SPEC §9.1)', () => {
       make('partial', '<xs-volume></xs-volume><xs-time></xs-time>');
       make('none', null, 'none');
     }, media.mp4);
-    for (const id of ['empty', 'partial', 'none']) await waitForState(page, (s) => s.currentTime > 0.3, id);
+    // WebKit pauses muted autoplay video that is off screen, and these players stack below the fold:
+    // bring each into view and start it, since layouts, not autoplay, are under test here.
+    for (const id of ['empty', 'partial', 'none']) {
+      await page.evaluate(async (id) => {
+        const p = window.players[id]!;
+        p.scrollIntoView();
+        await p.play();
+      }, id);
+      await waitForState(page, (s) => s.currentTime > 0.3, id);
+    }
     expect(errors).toEqual([]);
   });
 

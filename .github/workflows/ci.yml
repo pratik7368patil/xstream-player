@@ -24,10 +24,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
       # Builds both outputs, then checks the size budget and the npm pack contents.
       - run: npm run check
+      # After the build: test/consumer imports the built package.
+      - run: npm run typecheck
+      - run: npm test
 
   browser:
     name: Browser tests (${{ matrix.project }})
