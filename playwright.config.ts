@@ -6,8 +6,10 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: true,
-  retries: 0,
-  reporter: [['list']],
+  forbidOnly: !!process.env.CI,
+  // One retry in CI; a test that needs it is reported as flaky, not hidden.
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: 'http://127.0.0.1:4173',
     trace: 'retain-on-failure',
@@ -15,7 +17,7 @@ export default defineConfig({
   webServer: {
     command: 'node test/server.mjs 4173 4174',
     url: 'http://127.0.0.1:4173/test/pages/standalone.html',
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI,
   },
   projects: [
     // Installed Chrome: Playwright's own Chromium may lack H.264 and AAC.

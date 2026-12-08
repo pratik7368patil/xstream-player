@@ -47,9 +47,9 @@ test.describe('regressions from the old player (SPEC §9.1)', () => {
     await expect(part(page, 'play-button')).toHaveAttribute('aria-label', 'Pause');
   });
 
-  test('Auto quality shows the level it is playing', async ({ page, browserName }) => {
-    test.skip(browserName === 'webkit', 'needs MSE');
+  test('Auto quality shows the level it is playing', async ({ page }) => {
     await start(page);
+    test.skip(!(await page.evaluate(() => 'MediaSource' in window)), 'needs MSE');
     await waitForState(page, (s) => s.activeQuality !== null);
     await part(page, 'settings-button').click();
     await expect(part(page, 'menu')).toContainText(/Auto \(\d+p\)/);
