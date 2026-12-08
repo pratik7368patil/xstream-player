@@ -14,7 +14,9 @@ export const defaultLayout = /* html */ `
     <div class="xs-time-group">
       <xs-time type="current"></xs-time><span class="xs-time-sep" aria-hidden="true">/</span><xs-time type="duration"></xs-time>
     </div>
+    <xs-live></xs-live>
     <xs-spacer></xs-spacer>
+    <xs-captions></xs-captions>
     <xs-settings></xs-settings>
     <xs-pip></xs-pip>
     <xs-fullscreen></xs-fullscreen>
@@ -56,6 +58,17 @@ export const defaultStyles = /* css */ `
   border-radius: var(--xs-radius, 4px); opacity: 0.9;
 }
 [part="bar"] .xs-button:hover { opacity: 1; background: rgb(255 255 255 / 0.12); }
+
+/* ---- live badge ---- */
+[part="bar"] .xs-live {
+  width: auto; gap: 6px; padding: 0 10px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.xs-live-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.xs-live[data-edge] .xs-live-dot { background: var(--xs-accent, #ff3d57); opacity: 1; }
+
+/* ---- captions: lifted above the bar while it shows ---- */
+[part="captions"] { --xs-captions-lift: 80px; }
 xs-spacer { flex: 1; }
 .xs-volume-group, .xs-time-group { display: flex; align-items: center; }
 .xs-time-group { gap: 4px; padding: 0 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }

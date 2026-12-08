@@ -17,6 +17,7 @@ defineSkin('minimal', {
 [part="controls"] { padding: 0; background: none; }
 :host([data-idle]) [part="controls"] { opacity: 1; visibility: visible; }
 xs-timeline .xs-range { height: 12px; --xs-track-height: 3px; }
+[part="captions"] { --xs-captions-lift: var(--xs-captions-bottom, 4%); }
 xs-timeline:hover .xs-range { --xs-track-height: 6px; }
 /* With no control bar, the big button is the only play/pause: shown whenever paused, and on hover while playing. */
 :host([data-started][data-paused]:not([data-wants-play]):not([data-buffering]):not([data-lifecycle="error"])) xs-big-play { display: block; }

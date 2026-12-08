@@ -36,6 +36,23 @@ export const createNativeEngine: EngineFactory = (video, { emit, config }) => {
     }
   });
   on('playing', () => policy.notePlaying());
+
+  // Alternate audio in native HLS (Safari). Other browsers have no video.audioTracks.
+  type NativeAudioTrack = { id: string; label: string; language: string; enabled: boolean };
+  type NativeAudioTrackList = EventTarget & ArrayLike<NativeAudioTrack>;
+  const audioList = (video as HTMLVideoElement & { audioTracks?: NativeAudioTrackList }).audioTracks;
+  const audioTracks = (): NativeAudioTrack[] => (audioList ? Array.from(audioList) : []);
+  const emitAudio = () => {
+    const tracks = audioTracks();
+    const selected = tracks.findIndex((t) => t.enabled);
+    emit('audiotracks', {
+      tracks: tracks.map((t, i) => ({ id: String(i), label: t.label || t.language || String(i + 1), language: t.language })),
+      selected: selected >= 0 ? String(selected) : null,
+    });
+  };
+  if (audioList) {
+    for (const type of ['addtrack', 'removetrack', 'change']) audioList.addEventListener(type, emitAudio, { signal });
+  }
   on('timeupdate', () => { if (!video.paused) policy.notePlaying(); });
   on('pause', () => policy.noteInterrupted());
   on('waiting', () => policy.noteInterrupted());
@@ -82,8 +99,14 @@ export const createNativeEngine: EngineFactory = (video, { emit, config }) => {
       video.src = src;
     },
     setQuality() {},
-    setAudioTrack() {},
-    setTextTrack() {},
+    setAudioTrack(id) {
+      const tracks = audioTracks();
+      const index = Number(id);
+      if (!tracks[index]) return;
+      // Enable the chosen one first, so there is never a moment with no audio.
+      tracks[index].enabled = true;
+      tracks.forEach((t, i) => { if (i !== index) t.enabled = false; });
+    },
     getLiveEdge() {
       if (video.duration !== Infinity || video.seekable.length === 0) return null;
       return video.seekable.end(video.seekable.length - 1);

@@ -3,7 +3,7 @@
 import type HlsType from 'hls.js';
 import type { ErrorData, HlsConfig } from 'hls.js';
 import { RecoveryPolicy } from '../core/recovery';
-import type { Engine, EngineFactory, Quality } from '../types';
+import type { Engine, EngineFactory, Quality, TrackInfo } from '../types';
 import { delay, isOffline, whenOnline } from './timers';
 
 type HlsClass = typeof HlsType;
@@ -25,6 +25,14 @@ export function qualitiesFromLevels(levels: ReadonlyArray<{ height: number; bitr
   });
 }
 
+export function audioTracksFromHls(tracks: ReadonlyArray<{ name?: string; lang?: string }>): TrackInfo[] {
+  return tracks.map((track, index) => ({
+    id: String(index),
+    label: track.name || track.lang || String(index + 1),
+    language: track.lang ?? '',
+  }));
+}
+
 export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): EngineFactory {
   return (video, { emit, config }) => {
     const ac = new AbortController();
@@ -37,6 +45,27 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
     let ready = false;
     let recovering = false;
     let live = false;
+    // Ends an attempt that never recovers or fails (SPEC §5.1): it counts as a failed attempt.
+    let watchdog: AbortController | null = null;
+    const stopWatchdog = () => { watchdog?.abort(); watchdog = null; };
+    const startWatchdog = (detail: string, kind: 'network' | 'media') => {
+      stopWatchdog();
+      const ac = new AbortController();
+      watchdog = ac;
+      signal.addEventListener('abort', () => ac.abort(), { once: true, signal: ac.signal });
+      delay(policy.options.attemptTimeoutMs, ac.signal, () => {
+        watchdog = null;
+        if (!recovering) return;
+        const why = `${detail} (no recovery within ${policy.options.attemptTimeoutMs} ms)`;
+        if (kind === 'network') recoverNetwork(why);
+        else recoverMedia(why);
+      });
+    };
+    const markRecovered = () => {
+      recovering = false;
+      stopWatchdog();
+      emit('recovered', {});
+    };
 
     const on = (type: string, fn: () => void) => video.addEventListener(type, fn, { signal });
     on('loadedmetadata', () => {
@@ -47,10 +76,7 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
     });
     on('playing', () => {
       policy.notePlaying();
-      if (recovering) {
-        recovering = false;
-        emit('recovered', {});
-      }
+      if (recovering) markRecovered();
     });
     on('timeupdate', () => { if (!video.paused) policy.notePlaying(); });
     on('pause', () => policy.noteInterrupted());
@@ -60,6 +86,8 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
       const options: Partial<HlsConfig> = {
         ...(workerPath ? { workerPath } : {}),
         ...(start !== undefined && start > 0 ? { startPosition: start } : {}),
+        // Live: report the sliding window through video.seekable, with an infinite duration.
+        liveDurationInfinity: true,
         ...config.hls,
       };
       const instance = new Hls(options);
@@ -72,6 +100,13 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
         emitQuality();
       });
       instance.on(E.LEVEL_SWITCHED, () => emitQuality());
+      const emitAudio = () => emit('audiotracks', {
+        tracks: audioTracksFromHls(instance.audioTracks),
+        selected: instance.audioTrack >= 0 ? String(instance.audioTrack) : null,
+      });
+      instance.on(E.AUDIO_TRACKS_UPDATED, emitAudio);
+      instance.on(E.AUDIO_TRACK_SWITCHING, emitAudio);
+      instance.on(E.AUDIO_TRACK_SWITCHED, emitAudio);
       instance.on(E.LEVEL_LOADED, (_event, data) => {
         if (data.details.live !== live) {
           live = data.details.live;
@@ -79,11 +114,9 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
         }
       });
       instance.on(E.FRAG_BUFFERED, () => {
-        if (recovering && !video.paused) return; // 'playing' reports it
-        if (recovering) {
-          recovering = false;
-          emit('recovered', {});
-        }
+        // New media arrived after a restart, so loading works again. Playback may never have
+        // stopped (a short playlist outage), in which case no 'playing' event would come.
+        if (recovering) markRecovered();
       });
       instance.on(E.ERROR, (_event, data) => onError(data));
       instance.attachMedia(video);
@@ -116,13 +149,19 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
       recovering = true;
       if (isOffline()) {
         emit('recovering', { kind: 'offline', attempt: 0, delayMs: 0 });
-        whenOnline(signal, restartLoading);
+        whenOnline(signal, () => {
+          startWatchdog(detail, 'network');
+          restartLoading();
+        });
         return;
       }
       const attempt = policy.nextNetwork();
       if (!attempt) return fail('network', detail);
       emit('recovering', { kind: 'network', ...attempt });
-      delay(attempt.delayMs, signal, restartLoading);
+      delay(attempt.delayMs, signal, () => {
+        startWatchdog(detail, 'network');
+        restartLoading();
+      });
     }
 
     function restartLoading() {
@@ -140,11 +179,15 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
       if (!attempt) return fail('media', detail);
       recovering = true;
       emit('recovering', { kind: 'media', ...attempt });
-      delay(attempt.delayMs, signal, () => hls?.recoverMediaError());
+      delay(attempt.delayMs, signal, () => {
+        startWatchdog(detail, 'media');
+        hls?.recoverMediaError();
+      });
     }
 
     function fail(code: 'network' | 'media' | 'unknown', detail: string) {
       recovering = false;
+      stopWatchdog();
       teardownHls();
       emit('fatal', { code, message: detail, retryable: true });
     }
@@ -163,9 +206,6 @@ export function createHlsEngineFactory(Hls: HlsClass, workerPath?: string): Engi
       },
       setAudioTrack(id) {
         if (hls) hls.audioTrack = Number(id);
-      },
-      setTextTrack(id) {
-        if (hls) hls.subtitleTrack = id === null ? -1 : Number(id);
       },
       getLiveEdge() {
         if (!live) return null;

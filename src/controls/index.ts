@@ -1,11 +1,11 @@
 import { defineControl } from './base';
-import { XSFullscreen, XSMute, XSPip } from './buttons';
+import { XSCaptions, XSFullscreen, XSLive, XSMute, XSPip } from './buttons';
 import { XSBigPlay, XSPlay } from './play';
 import { XSSettings } from './settings';
 import { XSTime, XSTimeline, XSVolume } from './sliders';
 import { XSError, XSSpacer, XSSpinner } from './status';
 
-export { XSFullscreen, XSMute, XSPip } from './buttons';
+export { XSCaptions, XSFullscreen, XSLive, XSMute, XSPip } from './buttons';
 export { XSBigPlay, XSPlay } from './play';
 export { XSSettings } from './settings';
 export { XSTime, XSTimeline, XSVolume } from './sliders';
@@ -18,6 +18,8 @@ export function defineBuiltInControls(): void {
   defineControl('xs-volume', XSVolume);
   defineControl('xs-timeline', XSTimeline);
   defineControl('xs-time', XSTime);
+  defineControl('xs-live', XSLive);
+  defineControl('xs-captions', XSCaptions);
   defineControl('xs-settings', XSSettings);
   defineControl('xs-pip', XSPip);
   defineControl('xs-fullscreen', XSFullscreen);

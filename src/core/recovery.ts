@@ -10,6 +10,11 @@ export interface RecoveryOptions {
   mediaIntervalMs: number;
   /** Continuous playback that resets the counters. */
   stableMs: number;
+  /**
+   * How long one attempt may take to recover before it counts as failed. hls.js can keep
+   * retrying quietly after a restart; this keeps recovery bounded.
+   */
+  attemptTimeoutMs: number;
 }
 
 export const defaultRecoveryOptions: RecoveryOptions = {
@@ -17,6 +22,7 @@ export const defaultRecoveryOptions: RecoveryOptions = {
   maxMediaAttempts: 3,
   mediaIntervalMs: 5000,
   stableMs: 10000,
+  attemptTimeoutMs: 20000,
 };
 
 export interface Attempt {

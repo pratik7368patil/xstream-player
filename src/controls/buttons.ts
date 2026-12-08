@@ -1,4 +1,5 @@
 import type { XStreamPlayer } from '../player';
+import { setAttr } from '../core/dom';
 import type { PlayerState } from '../types';
 import { makeButton, setButtonMode, XSControl } from './base';
 
@@ -71,5 +72,64 @@ export class XSPip extends XSToggle {
     return state.pip
       ? { mode: 'exit', icon: player.icon('pip'), label: player.labels.exitPip }
       : { mode: 'enter', icon: player.icon('pip'), label: player.labels.pip };
+  }
+}
+
+/** Captions on and off. Turning on picks the last track used (see `toggleCaptions()`). */
+export class XSCaptions extends XSToggle {
+  protected readonly buttonPart = 'captions-button';
+  protected activate(player: XStreamPlayer): void {
+    player.toggleCaptions();
+  }
+  protected override available(state: Readonly<PlayerState>): boolean { return state.can.captions; }
+  protected mode(state: Readonly<PlayerState>, player: XStreamPlayer) {
+    return state.textTrack !== null
+      ? { mode: 'on', icon: player.icon('captions'), label: player.labels.captions }
+      : { mode: 'off', icon: player.icon('captions-off'), label: player.labels.captions };
+  }
+  override update(state: Readonly<PlayerState>): void {
+    super.update(state);
+    if (this.button) setAttr(this.button, 'aria-pressed', String(state.textTrack !== null));
+  }
+}
+
+/**
+ * Live badge. Shown only for live streams; `data-edge` marks playback at the live edge.
+ * Pressing it jumps to the edge and plays.
+ */
+export class XSLive extends XSControl {
+  #button: HTMLButtonElement | null = null;
+  #text: HTMLSpanElement | null = null;
+
+  override connect(player: XStreamPlayer, signal: AbortSignal): void {
+    const button = makeButton('live-button');
+    button.classList.add('xs-live');
+    const dot = document.createElement('span');
+    dot.className = 'xs-live-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'xs-live-text';
+    button.append(dot, text);
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      player.seekToLive();
+      if (player.paused) player.play().catch(() => undefined);
+    }, { signal });
+    this.replaceChildren(button);
+    this.#button = button;
+    this.#text = text;
+  }
+
+  override update(state: Readonly<PlayerState>): void {
+    const { player } = this;
+    const button = this.#button;
+    const text = this.#text;
+    if (!player || !button || !text) return;
+    const hidden = !state.live;
+    if (this.hidden !== hidden) this.hidden = hidden;
+    const atEdge = state.atLiveEdge && !state.paused;
+    setAttr(button, 'data-edge', atEdge ? '' : null);
+    setAttr(button, 'aria-label', atEdge ? player.labels.live : player.labels.goLive);
+    if (text.textContent !== player.labels.live) text.textContent = player.labels.live;
   }
 }

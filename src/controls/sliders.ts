@@ -158,10 +158,15 @@ export class XSTime extends XSControl {
     const duration = Number.isFinite(state.duration) ? state.duration : 0;
     const type = this.getAttribute('type') ?? 'current';
     let value: string;
-    if (type === 'duration') value = formatTime(duration);
+    let hidden = false;
+    if (state.live) {
+      // Positions in a live window mean nothing to viewers; show how far behind live instead.
+      const end = state.seekable?.[1] ?? state.currentTime;
+      hidden = type !== 'current' || state.atLiveEdge;
+      value = `-${formatTime(Math.max(0, end - state.currentTime))}`;
+    } else if (type === 'duration') value = formatTime(duration);
     else if (type === 'remaining') value = `-${formatTime(Math.max(0, duration - state.currentTime), duration)}`;
     else value = formatTime(state.currentTime, duration);
-    const hidden = state.live && type !== 'current';
     if (this.hidden !== hidden) this.hidden = hidden;
     if (text.textContent !== value) text.textContent = value;
   }

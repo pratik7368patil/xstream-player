@@ -3,6 +3,7 @@
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
+import { livePlaylist } from './live.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const ports = process.argv.slice(2).map(Number);
@@ -31,7 +32,15 @@ function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
-  let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const url = new URL(req.url, 'http://x');
+  const live = livePlaylist(url.pathname, url.searchParams);
+  if (live !== null) {
+    res.writeHead(200, { 'Content-Type': types['.m3u8'] });
+    res.end(req.method === 'HEAD' ? undefined : live);
+    return;
+  }
+
+  let path = decodeURIComponent(url.pathname);
   if (path.endsWith('/')) path += 'index.html';
   const file = join(root, path);
   if (!file.startsWith(root + sep)) { res.writeHead(403); res.end(); return; }

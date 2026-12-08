@@ -12,7 +12,17 @@ export const media = {
   mp4: '/test/fixtures/mp4/video.mp4',
   ts: '/test/fixtures/hls-ts/master.m3u8',
   fmp4: '/test/fixtures/hls-fmp4/master.m3u8',
+  tracks: '/test/fixtures/hls-tracks/master.m3u8',
+  aes: '/test/fixtures/hls-aes/index.m3u8',
+  captionsEn: '/test/fixtures/mp4/captions-en.vtt',
+  captionsEs: '/test/fixtures/mp4/captions-es.vtt',
 } as const;
+
+let liveSessions = 0;
+/** A fresh simulated live stream (test/live.mjs); `window` is the DVR window in 2 s segments. */
+export function liveSource(window = 15): string {
+  return `/live/s${process.pid}-${Date.now()}-${liveSessions++}/index.m3u8?window=${window}`;
+}
 
 declare global {
   interface Window {
@@ -108,7 +118,7 @@ export async function waitForState(
 export const playable = (src: string, extra: Record<string, string> = {}) => ({ src, muted: '', autoplay: '', ...extra });
 
 export const fastRecovery: PlayerConfig = {
-  recovery: { networkDelaysMs: [100, 100, 100], mediaIntervalMs: 100 },
+  recovery: { networkDelaysMs: [100, 100, 100], mediaIntervalMs: 100, attemptTimeoutMs: 3000 },
   hls: {
     manifestLoadPolicy: {
       default: {
@@ -118,6 +128,13 @@ export const fastRecovery: PlayerConfig = {
       },
     },
     playlistLoadPolicy: {
+      default: {
+        maxTimeToFirstByteMs: 5000, maxLoadTimeMs: 5000,
+        timeoutRetry: { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 },
+        errorRetry: { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 },
+      },
+    },
+    keyLoadPolicy: {
       default: {
         maxTimeToFirstByteMs: 5000, maxLoadTimeMs: 5000,
         timeoutRetry: { maxNumRetry: 0, retryDelayMs: 0, maxRetryDelayMs: 0 },

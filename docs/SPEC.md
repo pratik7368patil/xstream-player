@@ -108,6 +108,7 @@ Captions can be supplied as child tracks, which the player mirrors onto its inte
 | `state` | Read-only snapshot (3.4). |
 | `subscribe(listener, signal?)` | Calls `listener(state, changed)` on every change; returns an unsubscribe function. |
 | `config` | Rich options: `{ labels, hls, idleDelayMs, recovery }`. `hls` is passed to hls.js; `recovery` overrides the limits in 5.1. |
+| `toggleCaptions()` | Captions off, or on with the last track used (6.2). |
 | `labels`, `icon(name)` | Current text table and skin icon, for controls. |
 | `holdControls(on)` | Keeps the controls visible while held, for custom controls with their own popups. Calls must be balanced. |
 | `media` | The internal `<video>`, for reading only. |
@@ -173,8 +174,7 @@ interface Engine {
   load(url: string, options: { startTime?: number }): void;
   setQuality(id: 'auto' | string): void;
   setAudioTrack(id: string): void;
-  setTextTrack(id: string | null): void;
-  getLiveEdge(): number | null;      // seconds
+  getLiveEdge(): number | null;      // seconds: where live playback should sit
   destroy(): void;
 }
 
@@ -183,8 +183,10 @@ type EngineFactory = (
   context: { emit: EngineEmit; config: PlayerConfig },
 ) => Engine;
 
-// emits: ready, qualities, quality, audiotracks, live, recovering, fatal
+// emits: ready, qualities, quality, audiotracks, live, recovering, recovered, fatal
 ```
+
+Engines do not handle captions: every engine's text tracks appear in `video.textTracks`, and the player manages them there (6.2). The hls.js engine sets `liveDurationInfinity: true`, so a live window is reported through `video.seekable` with an infinite duration, as native HLS does.
 
 ### 4.2 Selection (`engine="auto"`)
 
@@ -225,6 +227,9 @@ hls.js retries requests itself through its load policies. Our layer acts only on
 - Never restart immediately after a fatal network error; that can loop.
 - Do not use `swapAudioCodec()`; hls.js no longer recommends it.
 - Attempt counts reset after 10 seconds of continuous playback.
+- Each attempt must recover within 20 s (`recovery.attemptTimeoutMs`), or it counts as failed. hls.js can keep retrying quietly after a restart (a missing AES key does this); without the limit the player would show "Reconnecting…" forever.
+- An attempt has recovered when new media is buffered or playback resumes. A short playlist outage may never stop playback, so waiting for `playing` alone is not enough.
+- A live stream whose position slid out of the window during recovery resumes at the live edge.
 - When attempts run out, show the error panel with **Retry**. Retry restores position (or the live edge) and the paused state.
 - Recovery timing lives in a pure module (`core/recovery.ts`) so it can be unit tested with a fake clock.
 
@@ -282,7 +287,22 @@ The base class finds the owning player, whether the control sits in the skin lay
 - **Keyboard,** only when focus is inside the player (the player's container takes focus; the `<video>` is not a separate tab stop): Space/K play, ←/→ 5 s, J/L 10 s, ↑/↓ volume (also unmutes), M mute, F fullscreen, C captions. Ignore events with Ctrl, Meta or Alt. Do not override Space on a focused button or arrows on a focused slider or menu.
 - **Fullscreen:** the player element goes fullscreen and drops its aspect ratio. On iPhone, fall back to `video.webkitEnterFullscreen()`; the system controls replace the skin there.
 
-### 6.2 Accessibility (WCAG 2.2 AA)
+### 6.2 Captions, audio and live
+
+**Captions** come from `video.textTracks`, whatever created them: child `<track>` elements, hls.js subtitle renditions, or Safari's in-manifest subtitles. Only `subtitles` and `captions` kinds are listed. Ids (`t0`, `t1`, …) are stable for a track's life, not across sources.
+
+- The selected track is set to mode `hidden`; the others to `disabled`. The player draws the active cues in `[part="captions"]` (lines are `[part="cue"]`, built with `getCueAsHTML()`), so skins can lift captions above the controls with `--xs-captions-lift`.
+- In iPhone's native fullscreen the skin is gone, so the track switches to `showing` and the system draws it.
+- A track turned on from outside (a `default` attribute, hls.js autoselect, a script) is adopted. `<track default>` is honoured by the player once per track, because Safari ignores it in favour of the system setting.
+- The viewer's choice is remembered by language and label, and re-applied when the next source has a matching track. Choosing Off clears it.
+- While paused, Firefox and Safari do not activate cues until the time changes, so the player works out the active cues itself in that case.
+- `toggleCaptions()`, the `xs-captions` button and the C key turn captions off, or on with the last track (else one in the page language, else the first).
+
+**Audio tracks:** hls.js audio renditions, or `video.audioTracks` in Safari. The settings menu lists them when there are two or more.
+
+**Live:** `state.live`, `state.atLiveEdge` (within 10 s of the edge; checked every second, also while paused) and `seekToLive()`. The timeline spans `video.seekable`. `xs-time` shows how far behind live playback is (`-0:18`) and hides at the edge. `xs-live` shows a badge with `data-edge` at the edge; pressing it jumps to the edge and plays.
+
+### 6.3 Accessibility (WCAG 2.2 AA)
 
 - Real `<button type="button">` elements with labels that follow state.
 - Sliders are native `<input type="range">` with `aria-valuetext` such as "2 minutes 5 seconds of 10 minutes"; buffered ranges are drawn behind.
@@ -329,7 +349,7 @@ defineSkin('brand', {
 
 ### 7.2 Tokens
 
-`--xs-accent`, `--xs-color`, `--xs-bg`, `--xs-controls-bg`, `--xs-menu-bg`, `--xs-font`, `--xs-radius`, `--xs-gap`, `--xs-button-size`, `--xs-icon-size`, `--xs-track-height`, `--xs-focus-ring`, `--xs-aspect-ratio` (default `16 / 9`).
+`--xs-accent`, `--xs-color`, `--xs-bg`, `--xs-controls-bg`, `--xs-menu-bg`, `--xs-font`, `--xs-radius`, `--xs-gap`, `--xs-button-size`, `--xs-icon-size`, `--xs-track-height`, `--xs-focus-ring`, `--xs-aspect-ratio` (default `16 / 9`), `--xs-captions-size`, `--xs-captions-color`, `--xs-captions-bg`, `--xs-captions-bottom`, `--xs-captions-lift` (distance from the bottom while the controls show; skins set it on `[part="captions"]`).
 
 Skins read tokens with a fallback, `var(--xs-accent, #f00)`, and never declare public tokens on `:host`. This lets a value set on any ancestor take effect.
 
@@ -337,7 +357,7 @@ Skins read tokens with a fallback, `var(--xs-accent, #f00)`, and never declare p
 
 Control element names, part names, tokens, icon names, host data attributes and the public API follow semantic versioning. Renaming any of them is a breaking change. Internal class names are not part of the contract.
 
-- **Parts:** `video`, `container`, `controls` (the panel that auto-hides), `bar`, `play-button`, `big-play-button`, `mute-button`, `volume-slider`, `timeline`, `time`, `live-button`, `captions-button`, `settings-button`, `menu`, `menu-item`, `pip-button`, `fullscreen-button`, `spinner`, `error`, `retry-button`.
+- **Parts:** `video`, `container`, `controls` (the panel that auto-hides), `bar`, `captions`, `cue`, `play-button`, `big-play-button`, `mute-button`, `volume-slider`, `timeline`, `time`, `live-button`, `captions-button`, `settings-button`, `menu`, `menu-item`, `pip-button`, `fullscreen-button`, `spinner`, `error`, `retry-button`.
 - **Icons:** `play`, `pause`, `replay`, `volume`, `volume-low`, `mute`, `captions`, `captions-off`, `settings`, `check`, `chevron`, `back`, `pip`, `fullscreen`, `fullscreen-exit`, `spinner`.
 
 ### 7.4 Rendering
@@ -422,7 +442,7 @@ Pass objects such as `config` as properties (`.config.prop` in Vue). The Vue exa
 - **Browser (Playwright):** installed Chrome (the bundled Chromium may lack H.264 and AAC), Firefox and WebKit. WebKit on Windows is not a substitute for real Safari, and its test build may not play every format. Known quirks of that build, reproduced with a plain `<video>`: no MediaSource (HLS tests skip there), `loop` stops at the loop point, and seeks made right after playback starts can be dropped. Tests work around these instead of treating them as player bugs.
 - **Fixtures:** small committed samples, generated with ffmpeg by a script. Tests do not rely on public streams.
 - **Failure injection:** intercept requests to return 404s and 500s, delay segments, drop the connection, and serve corrupt data.
-- **Live:** a small local server that serves a sliding playlist.
+- **Live:** `test/live.mjs` builds a sliding playlist from the TS fixture's segments, looping them with discontinuities; each test gets its own clock through a session path (`/live/<session>/index.m3u8?window=15`). The test server and the demo both serve it.
 - **Built outputs:** browser tests load what `npm run build` produces, including a check in both outputs that an MP4 page does not request hls.js.
 - **Devices, by hand before release:** iPhone, iPad, Android Chrome, macOS Safari. Check autoplay, fullscreen, captions, touch and AirPlay.
 
@@ -464,7 +484,7 @@ Done when: each example works from the packed package by following the README al
 | Does the standalone worker load from another origin? | 1 | Not directly: Chrome refuses it and hls.js silently uses the main thread. Fixed with the blob-URL fallback (4.3). Tested. |
 | Does loading the source again recover a failed manifest, or must the instance be recreated? | 1 | The engine recreates the hls.js instance when the manifest never loaded, and calls `startLoad()` after that. Both paths tested. |
 | What is the effective default of `preferManagedMediaSource`? | 1 → 4 | Needs an iPhone; moved to the device pass. |
-| Does changing a native text track's mode switch the hls.js subtitle track? | 3 | |
+| Does changing a native text track's mode switch the hls.js subtitle track? | 3 | Yes. hls.js follows `textTracks` mode changes, and counts `hidden` as selected. The player selects captions through modes for every engine (6.2). Tested. |
 | Does AirPlay work with ManagedMediaSource, or does it need `engine="native"` or an extra `<source>`? | 4 | |
 
 ## 12. Open decisions

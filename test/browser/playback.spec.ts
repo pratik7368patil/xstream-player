@@ -3,7 +3,9 @@ import { media, mount, open, outputs, playable, state, waitForState, type Output
 
 for (const output of Object.keys(outputs) as Output[]) {
   test.describe(`${output} output`, () => {
-    for (const [kind, src] of Object.entries(media)) {
+    // The three basic formats; tracks, AES and captions have their own tests in streaming.spec.ts.
+    for (const kind of ['mp4', 'ts', 'fmp4'] as const) {
+      const src = media[kind];
       test(`plays ${kind}`, async ({ page, browserName }) => {
         test.skip(browserName === 'webkit' && kind !== 'mp4' && !(await webkitHasMse(page)),
           'This WebKit build has no Media Source Extensions');

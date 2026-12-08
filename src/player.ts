@@ -1,5 +1,6 @@
 import { baseStyles } from './core/base-styles';
 import { HTMLElementBase, isBrowser, setAttr, sheet } from './core/dom';
+import { CaptionsController } from './core/captions';
 import { IdleTimer } from './core/idle';
 import { handleKey, type KeyboardTarget } from './core/keyboard';
 import { configure, globalOptions } from './core/global';
@@ -96,6 +97,9 @@ export class XStreamPlayer extends HTMLElementBase {
   readonly #video: HTMLVideoElement;
   readonly #container: HTMLDivElement;
   readonly #ui: HTMLDivElement;
+  readonly #captionsLayer: HTMLDivElement;
+  #captions: CaptionsController | null = null;
+  #lastTextTrack: string | null = null;
   #config: PlayerConfig = {};
   #labels: Labels = defaultLabels;
   #skin: ResolvedSkin | null = null;
@@ -130,12 +134,16 @@ export class XStreamPlayer extends HTMLElementBase {
     // Firefox makes <video> a tab stop; the container already takes keyboard focus.
     this.#video.tabIndex = -1;
     this.#video.controls = false;
+    this.#captionsLayer = document.createElement('div');
+    this.#captionsLayer.className = 'xs-captions';
+    this.#captionsLayer.setAttribute('part', 'captions');
+    this.#captionsLayer.hidden = true;
     const overlay = document.createElement('div');
     overlay.className = 'xs-overlay';
     overlay.append(document.createElement('slot'));
     this.#ui = document.createElement('div');
     this.#ui.className = 'xs-ui';
-    this.#container.append(this.#video, overlay, this.#ui);
+    this.#container.append(this.#video, this.#captionsLayer, overlay, this.#ui);
     this.#shadow.append(this.#container);
     this.#shadow.adoptedStyleSheets = [sheet(baseStyles)];
   }
@@ -225,6 +233,14 @@ export class XStreamPlayer extends HTMLElementBase {
     video.addEventListener('enterpictureinpicture', () => this.#store.set({ pip: true }), { signal });
     video.addEventListener('leavepictureinpicture', () => this.#store.set({ pip: false }), { signal });
     this.#bindInteraction(signal);
+    this.#captions = new CaptionsController(video, this.#captionsLayer, ({ tracks, selected }) => {
+      if (selected !== null) this.#lastTextTrack = selected;
+      this.#store.set({ textTracks: tracks, textTrack: selected });
+    }, signal);
+    signal.addEventListener('abort', () => { this.#captions = null; }, { once: true });
+    // The live edge moves on while paused, when no timeupdate fires.
+    const liveTimer = setInterval(() => { if (this.#store.state.live) this.#updateLiveEdge(); }, 1000);
+    signal.addEventListener('abort', () => clearInterval(liveTimer), { once: true });
 
     document.addEventListener(SKIN_DEFINED_EVENT, (event) => {
       const name = (event as CustomEvent<{ name: string }>).detail.name;
@@ -327,11 +343,7 @@ export class XStreamPlayer extends HTMLElementBase {
     },
     toggleMute: () => { this.muted = !this.muted; },
     toggleFullscreen: () => { this.toggleFullscreen().catch(() => undefined); },
-    toggleCaptions: () => {
-      const { textTracks, textTrack } = this.#store.state;
-      if (textTracks.length === 0) return;
-      this.textTrack = textTrack === null ? (textTracks[0]?.id ?? null) : null;
-    },
+    toggleCaptions: () => this.toggleCaptions(),
     wake: () => this.#idle?.wake(),
   };
 
@@ -510,13 +522,9 @@ export class XStreamPlayer extends HTMLElementBase {
         store.set({ audioTracks: d.tracks, audioTrack: d.selected });
         break;
       }
-      case 'texttracks': {
-        const d = detail as EngineEvents['texttracks'];
-        store.set({ textTracks: d.tracks, textTrack: d.selected });
-        break;
-      }
       case 'live':
         store.set({ live: (detail as EngineEvents['live']).live });
+        if (store.state.live) this.#updateLiveEdge();
         break;
       case 'recovering': {
         const d = detail as EngineEvents['recovering'];
@@ -524,9 +532,13 @@ export class XStreamPlayer extends HTMLElementBase {
         this.#dispatch('xs-recovering', d);
         break;
       }
-      case 'recovered':
+      case 'recovered': {
         store.set({ recovering: null });
+        // A live stream that recovered after its position slid out of the window resumes at the edge.
+        const { live, seekable } = store.state;
+        if (live && seekable && this.#video.currentTime < seekable[0]) this.seekToLive();
         break;
+      }
       case 'fatal':
         this.#fail(detail as EngineEvents['fatal']);
         break;
@@ -638,7 +650,25 @@ export class XStreamPlayer extends HTMLElementBase {
 
   get textTracks(): PlayerState['textTracks'] { return this.#store.state.textTracks; }
   get textTrack(): string | null { return this.#store.state.textTrack; }
-  set textTrack(id: string | null) { this.#engine?.setTextTrack(id); }
+  set textTrack(id: string | null) { this.#captions?.select(id); }
+
+  /**
+   * Turns captions off, or back on with the last track used (else one in the page's
+   * language, else the first).
+   */
+  toggleCaptions(): void {
+    const { textTracks, textTrack } = this.#store.state;
+    if (textTrack !== null) {
+      this.textTrack = null;
+      return;
+    }
+    if (textTracks.length === 0) return;
+    const language = (navigator.language || '').split('-')[0]?.toLowerCase() ?? '';
+    const pick = textTracks.find((t) => t.id === this.#lastTextTrack)
+      ?? textTracks.find((t) => language !== '' && t.language.toLowerCase().split('-')[0] === language)
+      ?? textTracks[0];
+    if (pick) this.textTrack = pick.id;
+  }
 
   /** Read-only snapshot of the player state. */
   get state(): Readonly<PlayerState> { return this.#store.state; }
@@ -767,17 +797,18 @@ export class XStreamPlayer extends HTMLElementBase {
     const video = this.#video;
     if (event.type === 'timeupdate') {
       if (video.currentTime > 0) this.#lastPosition = video.currentTime;
-      const state = this.#store.state;
-      if (state.live) {
-        const edge = this.#engine?.getLiveEdge() ?? null;
-        this.#store.set({ atLiveEdge: edge === null || edge - video.currentTime < LIVE_EDGE_TOLERANCE_S });
-      }
+      if (this.#store.state.live) this.#updateLiveEdge();
     }
     if (event.type === 'playing' || event.type === 'pause') {
       this.#wantsPlay = event.type === 'playing';
       this.#reflectWantsPlay();
     }
     this.dispatchEvent(new Event(event.type));
+  }
+
+  #updateLiveEdge(): void {
+    const edge = this.#engine?.getLiveEdge() ?? null;
+    this.#store.set({ atLiveEdge: edge === null || edge - this.#video.currentTime < LIVE_EDGE_TOLERANCE_S });
   }
 
   #dispatch<K extends keyof XSEventMap>(type: K, detail: XSEventMap[K]['detail']): void {

@@ -1,10 +1,17 @@
-// Dev server for the demo (npm run dev). Serves test fixtures, and injects failures for the
-// playground: /fail/<mode>/<path> serves <path> after applying <mode>.
+// Dev server for the demo (npm run dev). Serves test fixtures, a simulated live stream at
+// /live/<session>/index.m3u8 (see test/live.mjs), and injects failures for the playground:
+// /fail/<mode>/<path> serves <path> after applying <mode>.
 import { readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { livePlaylist } from './test/live.mjs';
 
 const counters = new Map<string, number>();
+
+const FIXTURE_TYPES: Record<string, string> = {
+  '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.m4s': 'video/iso.segment',
+  '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8', '.bin': 'application/octet-stream',
+};
 
 function failurePlayground(): Plugin {
   return {
@@ -28,7 +35,7 @@ function failurePlayground(): Plugin {
             return res.end();
           }
           res.setHeader('Cache-Control', 'no-store');
-          if (isManifest) res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+          res.setHeader('Content-Type', FIXTURE_TYPES[extname(file)] ?? 'application/octet-stream');
           res.end(readFileSync(file));
         };
         if (mode === 'manifest-404' && isManifest && path.endsWith('master.m3u8')) { res.statusCode = 404; return res.end(); }
@@ -43,7 +50,38 @@ function failurePlayground(): Plugin {
   };
 }
 
+function liveStream(): Plugin {
+  return {
+    name: 'xs-live-stream',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://x');
+        const playlist = livePlaylist(url.pathname, url.searchParams);
+        if (playlist !== null) {
+          res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(playlist);
+          return;
+        }
+        // Serve fixtures as raw bytes: Vite would otherwise compile .ts segments as TypeScript.
+        if (url.pathname.startsWith('/test/fixtures/')) {
+          const file = resolve('.' + decodeURIComponent(url.pathname));
+          try {
+            if (!statSync(file).isFile()) return next();
+          } catch {
+            return next();
+          }
+          res.setHeader('Content-Type', FIXTURE_TYPES[extname(file)] ?? 'application/octet-stream');
+          res.end(readFileSync(file));
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [failurePlayground()],
+  plugins: [liveStream(), failurePlayground()],
   server: { open: '/demo/', port: 5173 },
 });

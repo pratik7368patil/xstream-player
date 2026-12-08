@@ -105,7 +105,6 @@ export interface EngineEvents {
   qualities: { qualities: Quality[] };
   quality: QualityChangeDetail;
   audiotracks: { tracks: TrackInfo[]; selected: string | null };
-  texttracks: { tracks: TrackInfo[]; selected: string | null };
   live: { live: boolean };
   recovering: RecoveringDetail;
   recovered: Record<string, never>;
@@ -119,7 +118,6 @@ export interface Engine {
   load(url: string, options: { startTime?: number }): void;
   setQuality(id: 'auto' | string): void;
   setAudioTrack(id: string): void;
-  setTextTrack(id: string | null): void;
   /** Seconds, or null when not live or unknown. */
   getLiveEdge(): number | null;
   destroy(): void;
