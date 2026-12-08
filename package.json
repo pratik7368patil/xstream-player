@@ -8,7 +8,14 @@
     "type": "git",
     "url": "git+https://github.com/pratik7368patil/xstream-player.git"
   },
-  "keywords": ["video", "player", "hls", "web-component", "custom-element", "streaming"],
+  "keywords": [
+    "video",
+    "player",
+    "hls",
+    "web-component",
+    "custom-element",
+    "streaming"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -28,6 +35,12 @@
       "types": "./dist/package/types/skins/theater.d.ts",
       "import": "./dist/package/skins/theater.js"
     },
+    "./react": {
+      "types": "./types/react.d.ts"
+    },
+    "./vue": {
+      "types": "./types/vue.d.ts"
+    },
     "./standalone/*": "./dist/standalone/*",
     "./package.json": "./package.json"
   },
@@ -41,7 +54,9 @@
   ],
   "files": [
     "dist",
+    "types",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
@@ -54,7 +69,12 @@
     "test": "vitest run",
     "build:consumer": "vite build --config test/consumer/vite.config.ts",
     "test:browser": "npm run build && npm run build:consumer && playwright test",
-    "fixtures": "node scripts/make-fixtures.mjs"
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "check:size": "node scripts/check-size.mjs",
+    "check:package": "node scripts/check-package.mjs",
+    "check": "npm run build && npm run check:size && npm run check:package",
+    "examples": "npm run build && node scripts/examples.mjs",
+    "test:examples": "playwright test examples"
   },
   "dependencies": {
     "hls.js": "1.7.4"

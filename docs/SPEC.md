@@ -79,6 +79,8 @@ Rules:
 | `keyboard` | `focus` (default) or `off`. |
 | `label` | Accessible name of the player. |
 
+Each attribute has a property of the same name (`crossorigin` is `crossOrigin`; `autoplay` and `loop` are booleans), so frameworks can set either.
+
 `playsinline` is always set on the internal video.
 
 Other child elements are shown as an overlay above the video.
@@ -483,9 +485,9 @@ Done when: each example works from the packed package by following the README al
 | How do bundled apps get the hls.js worker? | 1 | The app sets `hlsWorkerPath`, for example from a Vite `?url` import (3.2). A package cannot resolve another package's file URL portably. Tested in `test/consumer`. |
 | Does the standalone worker load from another origin? | 1 | Not directly: Chrome refuses it and hls.js silently uses the main thread. Fixed with the blob-URL fallback (4.3). Tested. |
 | Does loading the source again recover a failed manifest, or must the instance be recreated? | 1 | The engine recreates the hls.js instance when the manifest never loaded, and calls `startLoad()` after that. Both paths tested. |
-| What is the effective default of `preferManagedMediaSource`? | 1 → 4 | Needs an iPhone; moved to the device pass. |
+| What is the effective default of `preferManagedMediaSource`? | 1 → 4 | Needs an iPhone: open; the "Engine in use" row of `docs/DEVICE-CHECKLIST.md` answers it. |
 | Does changing a native text track's mode switch the hls.js subtitle track? | 3 | Yes. hls.js follows `textTracks` mode changes, and counts `hidden` as selected. The player selects captions through modes for every engine (6.2). Tested. |
-| Does AirPlay work with ManagedMediaSource, or does it need `engine="native"` or an extra `<source>`? | 4 | |
+| Does AirPlay work with ManagedMediaSource, or does it need `engine="native"` or an extra `<source>`? | 4 | Needs Apple hardware: open; row 18 of `docs/DEVICE-CHECKLIST.md`. |
 
 ## 12. Open decisions
 

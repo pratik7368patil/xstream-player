@@ -89,3 +89,33 @@ test('a property set before the element is defined is applied', async ({ page })
   await page.evaluate((url) => import(url), '/dist/standalone/xstream-player.js');
   await expect(page.locator('xstream-player [part="play-button"]')).toHaveAttribute('aria-label', 'Start');
 });
+
+test('attribute properties mirror their attributes', async ({ page }) => {
+  await open(page);
+  await mount(page, { attrs: { muted: '' } });
+  const result = await page.evaluate(() => {
+    const p = window.players.p!;
+    p.skin = 'theater';
+    p.loop = true;
+    p.autoplay = true;
+    p.engine = 'native';
+    p.keyboard = 'off';
+    p.label = 'Trailer';
+    p.poster = 'poster.jpg';
+    p.crossOrigin = 'anonymous';
+    const set = {
+      skin: p.getAttribute('skin'), loop: p.hasAttribute('loop'), autoplay: p.hasAttribute('autoplay'),
+      engine: p.getAttribute('engine'), keyboard: p.getAttribute('keyboard'), label: p.getAttribute('label'),
+      poster: p.getAttribute('poster'), crossorigin: p.getAttribute('crossorigin'), mediaLoop: p.media.loop,
+    };
+    p.loop = false;
+    p.crossOrigin = null;
+    p.removeAttribute('skin');
+    return { set, loopAfter: p.hasAttribute('loop'), corsAfter: p.hasAttribute('crossorigin'), skinDefault: p.skin };
+  });
+  expect(result.set).toEqual({
+    skin: 'theater', loop: true, autoplay: true, engine: 'native', keyboard: 'off', label: 'Trailer',
+    poster: 'poster.jpg', crossorigin: 'anonymous', mediaLoop: true,
+  });
+  expect(result).toMatchObject({ loopAfter: false, corsAfter: false, skinDefault: 'default' });
+});

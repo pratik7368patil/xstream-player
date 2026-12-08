@@ -152,7 +152,10 @@ export class XStreamPlayer extends HTMLElementBase {
 
   connectedCallback(): void {
     if (this.#destroyed || this.#lifetime) return; // a DOM move keeps the running instance
-    for (const name of ['config', 'src', 'muted', 'volume', 'playbackRate', 'currentTime'] as const) {
+    for (const name of [
+      'config', 'src', 'type', 'poster', 'preload', 'crossOrigin', 'skin', 'engine', 'keyboard', 'label',
+      'autoplay', 'loop', 'muted', 'volume', 'playbackRate', 'currentTime',
+    ] as const) {
       this.#upgradeProperty(name);
     }
     this.#setup();
@@ -614,6 +617,33 @@ export class XStreamPlayer extends HTMLElementBase {
 
   get src(): string { return this.getAttribute('src') ?? ''; }
   set src(value: string) { this.setAttribute('src', value); }
+
+  // Properties that mirror attributes, so frameworks and scripts can use either.
+  get type(): string { return this.getAttribute('type') ?? ''; }
+  set type(value: string) { this.#reflect('type', value); }
+  get poster(): string { return this.getAttribute('poster') ?? ''; }
+  set poster(value: string) { this.#reflect('poster', value); }
+  get preload(): string { return this.getAttribute('preload') ?? ''; }
+  set preload(value: string) { this.#reflect('preload', value); }
+  get crossOrigin(): string | null { return this.getAttribute('crossorigin'); }
+  set crossOrigin(value: string | null) { this.#reflect('crossorigin', value); }
+  get skin(): string { return this.getAttribute('skin') || 'default'; }
+  set skin(value: string) { this.#reflect('skin', value); }
+  get engine(): EngineMode { return this.#engineMode; }
+  set engine(value: EngineMode) { this.#reflect('engine', value); }
+  get keyboard(): 'focus' | 'off' { return this.getAttribute('keyboard') === 'off' ? 'off' : 'focus'; }
+  set keyboard(value: 'focus' | 'off') { this.#reflect('keyboard', value); }
+  get label(): string { return this.getAttribute('label') ?? ''; }
+  set label(value: string) { this.#reflect('label', value); }
+  get autoplay(): boolean { return this.hasAttribute('autoplay'); }
+  set autoplay(value: boolean) { this.toggleAttribute('autoplay', Boolean(value)); }
+  get loop(): boolean { return this.hasAttribute('loop'); }
+  set loop(value: boolean) { this.toggleAttribute('loop', Boolean(value)); }
+
+  #reflect(name: string, value: string | null | undefined): void {
+    if (value === null || value === undefined) this.removeAttribute(name);
+    else this.setAttribute(name, String(value));
+  }
 
   get currentTime(): number { return this.#video.currentTime; }
   set currentTime(value: number) {

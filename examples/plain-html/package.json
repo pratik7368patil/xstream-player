@@ -1,0 +1,8 @@
+{
+  "name": "xstream-player-example-plain-html",
+  "private": true,
+  "description": "xstream-player with no build step: the standalone module from the package.",
+  "dependencies": {
+    "xstream-player": "file:../.pack/xstream-player.tgz"
+  }
+}
